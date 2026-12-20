@@ -34,6 +34,9 @@ project-derived CSV conversion of the Statistics Canada 2021 Census
 dissemination area boundary Shapefile. The conversion preserves `DAUID`,
 `DGUID`, `LANDAREA`, `PRUID`, and hex-encoded `WKB` geometry.
 
+The WKB representation keeps the distributable boundary file compact because
+GeoJSON produces a much larger file for this dataset.
+
 Statistics Canada publishes the official boundary data in Shapefile, GML,
 and File Geodatabase formats on the
 [2021 Census Boundary files](https://www12.statcan.gc.ca/census-recensement/2021/geo/sip-pis/boundary-limites/index2021-eng.cfm?year=21)
