@@ -48,6 +48,9 @@ The example target file is `example_boundaries/municipal_ward_boundary.geojson`.
 It contains 10 Windsor municipal ward polygons and declares CRS84.
 Source: City of Windsor, [municipal ward boundary](https://open-data-portal-citywindsor.hub.arcgis.com/datasets/051e67e0246642c39ff2bfee66b7e58a/explore?location=42.291593%2C-83.001756%2C-1.00).
 
+Contains information licensed under the
+[Open Government Licence – The Corporation of the City of Windsor](https://opendata.citywindsor.ca/Documents/OpenDataTermsofUse.pdf).
+
 The boundary conversion script is not included. The CSV is distributed as a
 project-derived input artifact.
 
