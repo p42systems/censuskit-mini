@@ -66,6 +66,10 @@ RAW=source/98-401-X2021006_Ontario_eng_CSV
   --output allocated.parquet
 ```
 
+Parquet is the default output. Select `--output-format geojson` for joined
+GeoJSON or `--output-format csv` for CSV. Add `--include-wkt` to include an
+EPSG:4326 WKT geometry column in CSV.
+
 Set `RAW` to the directory containing the downloaded Census Profile CSV. The raw
 `source/` directory is not part of the distributable package.
 
@@ -89,8 +93,11 @@ the target polygons are not allocated. A target cell sums the available DA value
 and stays null only when no contributing DA has a numeric value. Target polygons
 should not overlap one another.
 
-The output is one Parquet file with `target_code`, `target_name`, and the
-additive indicator columns. Existing output files are not overwritten.
+Parquet contains `target_code`, `target_name`, and the additive indicator
+columns. GeoJSON contains one feature per target code with only those fields and
+geometry. CSV contains one row per target code with the same fields and an
+optional final `wkt` column. CSV writes null values as empty fields. Existing
+output files are not overwritten.
 
 ## Test
 

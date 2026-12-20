@@ -92,7 +92,7 @@ def inputs(tmp_path: pathlib.Path) -> dict[str, pathlib.Path]:
     return {"da": da_path, "census": census_path, "target": target_path}
 
 
-def _run(inputs, output):
+def _run(inputs, output, **kwargs):
     return allocate(
         inputs["da"],
         inputs["census"],
@@ -100,7 +100,16 @@ def _run(inputs, output):
         target_code="ID",
         target_name="NAME",
         output=output,
+        **kwargs,
     )
+
+
+def _target_geometries(inputs):
+    document = json.loads(inputs["target"].read_text(encoding="utf-8"))
+    return {
+        feature["properties"]["ID"]: feature["geometry"]
+        for feature in document["features"]
+    }
 
 
 def test_physical_overlap_and_partial_values(inputs, tmp_path):
@@ -155,3 +164,113 @@ def test_module_cli(inputs, tmp_path):
     )
     assert result == 0
     assert output.is_file()
+
+
+def test_geojson_output(inputs, tmp_path):
+    output = tmp_path / "allocated.geojson"
+    assert _run(inputs, output, output_format="geojson") == output
+
+    document = json.loads(output.read_text(encoding="utf-8"))
+    assert document["type"] == "FeatureCollection"
+    features = sorted(
+        document["features"],
+        key=lambda feature: feature["properties"]["target_code"],
+    )
+    assert [feature["properties"]["target_code"] for feature in features] == ["A", "B"]
+    expected_properties = {
+        "target_code",
+        "target_name",
+        *(indicator.code for indicator in ADDITIVE_INDICATORS),
+    }
+    assert all(set(feature["properties"]) == expected_properties for feature in features)
+    assert features[0]["properties"]["population"] == pytest.approx(50, rel=1e-5)
+    assert features[1]["properties"]["population"] == pytest.approx(250, rel=1e-5)
+    assert features[0]["properties"]["age_total"] == pytest.approx(25, rel=1e-5)
+    assert features[0]["properties"]["private_dwellings"] is None
+
+    expected = _target_geometries(inputs)
+    con = duckdb.connect()
+    try:
+        con.execute("LOAD spatial")
+        for feature in features:
+            code = feature["properties"]["target_code"]
+            equal, crs = con.execute(
+                f"SELECT ST_Equals(geom, ST_GeomFromGeoJSON(?)), ST_CRS(geom) "
+                f"FROM st_read('{output.as_posix()}') WHERE target_code = ?",
+                [json.dumps(expected[code]), code],
+            ).fetchone()
+            assert equal
+            assert crs == "EPSG:4326"
+    finally:
+        con.close()
+
+
+def test_csv_output(inputs, tmp_path):
+    output = tmp_path / "allocated.csv"
+    assert _run(inputs, output, output_format="csv") == output
+
+    with output.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [row["target_code"] for row in rows] == ["A", "B"]
+    assert float(rows[0]["population"]) == pytest.approx(50, rel=1e-5)
+    assert float(rows[1]["population"]) == pytest.approx(250, rel=1e-5)
+    assert rows[0]["private_dwellings"] == ""
+    assert "wkt" not in rows[0]
+    assert list(rows[0]) == [
+        "target_code",
+        "target_name",
+        *(indicator.code for indicator in ADDITIVE_INDICATORS),
+    ]
+
+
+def test_csv_wkt_output(inputs, tmp_path):
+    output = tmp_path / "allocated_wkt.csv"
+    result = main(
+        [
+            str(inputs["da"]),
+            str(inputs["census"]),
+            str(inputs["target"]),
+            "--target-code",
+            "ID",
+            "--target-name",
+            "NAME",
+            "--output",
+            str(output),
+            "--output-format",
+            "csv",
+            "--include-wkt",
+        ]
+    )
+    assert result == 0
+
+    with output.open(encoding="utf-8", newline="") as handle:
+        rows = list(csv.DictReader(handle))
+    assert len(rows) == 2
+    assert list(rows[0])[-1] == "wkt"
+
+    expected = _target_geometries(inputs)
+    con = duckdb.connect()
+    try:
+        con.execute("LOAD spatial")
+        for row in rows:
+            equal = con.execute(
+                "SELECT ST_Equals(ST_GeomFromText(?), ST_GeomFromGeoJSON(?))",
+                [row["wkt"], json.dumps(expected[row["target_code"]])],
+            ).fetchone()[0]
+            assert equal
+    finally:
+        con.close()
+
+
+def test_output_option_validation(inputs, tmp_path):
+    with pytest.raises(BuildError, match="unsupported output format"):
+        _run(inputs, tmp_path / "bad.out", output_format="json")
+    with pytest.raises(BuildError, match="include_wkt"):
+        _run(
+            inputs,
+            tmp_path / "bad.geojson",
+            output_format="geojson",
+            include_wkt=True,
+        )
+    assert not (tmp_path / "bad.out").exists()
+    assert not (tmp_path / "bad.geojson").exists()

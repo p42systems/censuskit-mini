@@ -12,6 +12,7 @@ import argparse
 import pathlib
 import tempfile
 from dataclasses import dataclass
+from typing import Literal
 
 import duckdb
 
@@ -41,6 +42,7 @@ CENSUS_CHARACTERISTIC_COLUMN = "CHARACTERISTIC_ID"
 CENSUS_VALUE_COLUMN = "C1_COUNT_TOTAL"
 CENSUS_SYMBOL_COLUMN = "SYMBOL"
 SUPPRESSION_SYMBOLS = ("x", "F", "E", "..", "...", "r", "R", "t", "pen")
+OUTPUT_FORMATS = ("parquet", "geojson", "csv")
 
 ADDITIVE_INDICATORS = (
     Indicator("population", "1"),
@@ -101,6 +103,13 @@ def _literal(value: str | float | int | None) -> str:
     if isinstance(value, (int, float)):
         return repr(value)
     return "'" + str(value).replace("'", "''") + "'"
+
+
+def _validate_output_options(output_format: str, include_wkt: bool) -> None:
+    if output_format not in OUTPUT_FORMATS:
+        raise BuildError(f"unsupported output format: {output_format}")
+    if include_wkt and output_format != "csv":
+        raise BuildError("include_wkt requires output_format='csv'")
 
 
 def _connect() -> duckdb.DuckDBPyConnection:
@@ -471,15 +480,46 @@ def _make_allocated(con: duckdb.DuckDBPyConnection) -> None:
     )
 
 
-def _export(con: duckdb.DuckDBPyConnection, output: pathlib.Path) -> pathlib.Path:
+def _export(
+    con: duckdb.DuckDBPyConnection,
+    output: pathlib.Path,
+    output_format: str,
+    include_wkt: bool,
+) -> pathlib.Path:
     if output.exists():
         raise BuildError(f"output already exists: {output}")
+    if output_format == "geojson" or include_wkt:
+        con.execute(
+            """
+            CREATE TEMP TABLE allocated_spatial AS
+            SELECT a.*, t.geom
+            FROM allocated a
+            JOIN target_areas t ON a.target_code = t.target_code
+            """
+        )
+    if include_wkt:
+        con.execute(
+            """
+            CREATE TEMP TABLE allocated_csv AS
+            SELECT * EXCLUDE (geom), ST_AsText(geom) AS wkt
+            FROM allocated_spatial
+            """
+        )
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix=".censuskit-mini-", dir=output.parent) as directory:
         staged = pathlib.Path(directory) / output.name
+        if output_format == "parquet":
+            relation = "allocated"
+            options = "(FORMAT PARQUET)"
+        elif output_format == "csv":
+            relation = "allocated_csv" if include_wkt else "allocated"
+            options = "(FORMAT CSV, HEADER)"
+        else:
+            relation = "allocated_spatial"
+            options = "WITH (FORMAT GDAL, DRIVER 'GeoJSON', SRS 'EPSG:4326')"
         con.execute(
-            f"COPY (SELECT * FROM allocated ORDER BY target_code) TO "
-            f"{_literal(str(staged))} (FORMAT PARQUET)"
+            f"COPY (SELECT * FROM {relation} ORDER BY target_code) TO "
+            f"{_literal(str(staged))} {options}"
         )
         staged.replace(output)
     return output
@@ -494,9 +534,12 @@ def allocate(
     target_name: str | None = None,
     target_crs: str = "EPSG:4326",
     output: pathlib.Path,
+    output_format: Literal["parquet", "geojson", "csv"] = "parquet",
+    include_wkt: bool = False,
 ) -> pathlib.Path:
-    """Allocate the fixed additive registry and return the Parquet path."""
+    """Allocate the fixed additive registry and return the output path."""
 
+    _validate_output_options(output_format, include_wkt)
     da_boundaries = _require_file(pathlib.Path(da_boundaries), "DA boundary file")
     census_profile = _require_file(pathlib.Path(census_profile), "census Profile file")
     target_polygons = _require_file(pathlib.Path(target_polygons), "target GeoJSON")
@@ -512,7 +555,7 @@ def allocate(
         _load_census(con, census_profile)
         _make_overlaps(con)
         _make_allocated(con)
-        return _export(con, output)
+        return _export(con, output, output_format, include_wkt)
     except BuildError:
         raise
     except Exception as exc:
@@ -533,6 +576,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target-name")
     parser.add_argument("--target-crs", default="EPSG:4326")
     parser.add_argument("--output", type=pathlib.Path, required=True)
+    parser.add_argument("--output-format", choices=OUTPUT_FORMATS, default="parquet")
+    parser.add_argument("--include-wkt", action="store_true")
     args = parser.parse_args(argv)
     try:
         allocate(
@@ -543,6 +588,8 @@ def main(argv: list[str] | None = None) -> int:
             target_name=args.target_name,
             target_crs=args.target_crs,
             output=args.output,
+            output_format=args.output_format,
+            include_wkt=args.include_wkt,
         )
     except BuildError as exc:
         parser.exit(1, f"error: {exc}\n")
