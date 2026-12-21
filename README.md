@@ -84,6 +84,12 @@ EPSG:4326 WKT geometry column in CSV.
 Set `RAW` to the directory containing the downloaded Census Profile CSV. The raw
 `source/` directory is not part of the distributable package.
 
+The Census Profile input must cover the target geography and use the same 2021
+DA identifiers as the boundary corpus. The full boundary corpus contains all
+Canadian DAs, but it does not contain census values. A complete output requires
+census rows for every DA contributing to the target polygons. Suppressed values
+can still produce null indicators. 
+
 The example uses `ward_number` as the target code and `councillor_name` as the
 target name. DuckDB reports the example CRS as `EPSG:4326`.
 
