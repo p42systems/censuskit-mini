@@ -32,6 +32,8 @@ class Indicator:
 DA_CODE_COLUMN = "DAUID"
 DA_GEOMETRY_COLUMN = "WKB"
 DA_ENCODING = "utf-8"
+# The complete DA boundary CSV contains rows larger than DuckDB's default limit.
+CSV_MAX_LINE_SIZE = 200_000_000
 CENSUS_ENCODING = "latin1"
 CENSUS_YEAR = "2021"
 CENSUS_YEAR_COLUMN = "CENSUS_YEAR"
@@ -151,11 +153,13 @@ def _require_columns(schema: dict[str, str], required: list[str], label: str) ->
         )
 
 
-def _csv_relation(path: pathlib.Path, encoding: str) -> str:
-    return (
-        f"read_csv({_literal(str(path))}, header=true, all_varchar=true, "
-        f"encoding={_literal(encoding)})"
-    )
+def _csv_relation(
+    path: pathlib.Path, encoding: str, max_line_size: int | None = None
+) -> str:
+    options = f"header=true, all_varchar=true, encoding={_literal(encoding)}"
+    if max_line_size is not None:
+        options += f", max_line_size={max_line_size}"
+    return f"read_csv({_literal(str(path))}, {options})"
 
 
 def _load_indicators(con: duckdb.DuckDBPyConnection) -> None:
@@ -167,7 +171,9 @@ def _load_indicators(con: duckdb.DuckDBPyConnection) -> None:
 
 
 def _load_da(con: duckdb.DuckDBPyConnection, path: pathlib.Path) -> None:
-    relation = _csv_relation(path, DA_ENCODING)
+    relation = _csv_relation(
+        path, DA_ENCODING, max_line_size=CSV_MAX_LINE_SIZE
+    )
     schema = _schema(con, relation, f"DA boundary file {path}")
     _require_columns(schema, [DA_CODE_COLUMN, DA_GEOMETRY_COLUMN], str(path))
     code = _q(DA_CODE_COLUMN)

@@ -5,7 +5,13 @@ import pathlib
 import duckdb
 import pytest
 
-from censuskit_mini.allocate import ADDITIVE_INDICATORS, BuildError, allocate, main
+from censuskit_mini.allocate import (
+    ADDITIVE_INDICATORS,
+    BuildError,
+    _load_da,
+    allocate,
+    main,
+)
 
 
 def _polygon(points):
@@ -274,3 +280,21 @@ def test_output_option_validation(inputs, tmp_path):
         )
     assert not (tmp_path / "bad.out").exists()
     assert not (tmp_path / "bad.geojson").exists()
+
+
+def test_da_reader_accepts_large_rows(tmp_path: pathlib.Path):
+    path = tmp_path / "large_da.csv"
+    wkt, _ = _polygon([(-83, 42), (-82, 42), (-82, 43), (-83, 43)])
+    with path.open("w", encoding="utf-8", newline="") as handle:
+        writer = csv.writer(handle)
+        writer.writerow(["DAUID", "WKB", "padding"])
+        writer.writerow(["da1", _wkb(wkt), "x" * 2_100_000])
+
+    con = duckdb.connect()
+    try:
+        con.execute("LOAD spatial")
+        con.execute("SET geometry_always_xy = true")
+        _load_da(con, path)
+        assert con.execute("SELECT count(*) FROM da_areas").fetchone()[0] == 1
+    finally:
+        con.close()
