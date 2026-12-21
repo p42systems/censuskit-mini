@@ -54,6 +54,17 @@ Contains information licensed under the
 The boundary conversion script is not included. The CSV is distributed as a
 project-derived input artifact.
 
+The complete 57,932-row boundary corpus is available as
+[`da_boundary_2021.full.csv.gz`](https://github.com/p42systems/censuskit-mini/releases/download/v0.1.0/da_boundary_2021.full.csv.gz)
+on GitHub Releases. Decompress it before use. The full CSV uses the same
+columns and EPSG:4326 hex-WKB geometry as the subset. The source Shapefile
+uses EPSG:3347. The
+[SHA-256 checksum](https://github.com/p42systems/censuskit-mini/releases/download/v0.1.0/da_boundary_2021.full.csv.gz.sha256)
+is available alongside the archive.
+
+The current CLI CSV reader has a 2 MB line limit. The full corpus requires
+a reader update before direct use.
+
 Download the census Profile input from the
 [Statistics Canada 2021 Census Profile download page](https://www12.statcan.gc.ca/census-recensement/2021/dp-pd/prof/details/download-telecharger.cfm?Lang=E).
 The local example uses Catalogue no. 98-401-X2021006, released 2022-12-15.
